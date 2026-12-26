@@ -4,9 +4,13 @@
 //   g++ -std=c++17 -O2 -Wall -Wextra -static backend/tests/structure_tests.cpp -o structure_tests.exe
 #include <cstdint>
 #include <cstdio>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <string>
+#include <thread>
 
+#include "../ds/CircularQueue.h"
 #include "../ds/DynamicArray.h"
 #include "../ds/HashTable.h"
 
@@ -103,8 +107,99 @@ static void testHashTable() {
     check(Tracked::live == 0, "no memory leak");
 }
 
+static void testCircularQueue() {
+    std::printf("CircularQueue\n");
+    {
+        CircularQueue<Tracked> queue(3);
+        Tracked item;
+        check(!queue.dequeue(item), "dequeue on an empty queue is refused");
+        queue.enqueue(1);
+        queue.enqueue(2);
+        queue.enqueue(3);
+        check(queue.full() && !queue.enqueue(4) && queue.size() == 3, "enqueue on a full queue is refused");
+        bool right = queue.dequeue(item) && item.value == 1;
+        right = right && queue.enqueue(4);  // goes into the slot that 1 left
+        for (int expected = 2; expected <= 4; ++expected)
+            right = right && queue.dequeue(item) && item.value == expected;
+        check(right && queue.empty(), "keeps arrival order when it wraps around");
+    }
+    check(Tracked::live == 0, "no memory leak");
+    {
+        CircularQueue<std::shared_ptr<int>> queue(4);
+        auto data = std::make_shared<int>(7);
+        queue.enqueue(data);
+        {
+            std::shared_ptr<int> out;
+            queue.dequeue(out);
+        }
+        check(data.use_count() == 1, "a finished item is released");
+    }
+    {
+        CircularQueue<int> queue(7);
+        std::mt19937 random(4);
+        int nextIn = 0, nextOut = 0;
+        bool right = true;
+        for (int step = 0; step < 50000; ++step) {
+            if (random() % 2 == 0) {
+                bool added = queue.enqueue(nextIn);
+                right = right && added == (nextIn - nextOut < 7);
+                nextIn += added;
+            } else {
+                int item = -1;
+                bool removed = queue.dequeue(item);
+                right = right && removed == (nextIn > nextOut) && (!removed || item == nextOut);
+                nextOut += removed;
+            }
+        }
+        check(right && static_cast<int>(queue.size()) == nextIn - nextOut, "correct after 50000 random steps");
+    }
+    {
+        // The way the server will use it: 30 users send at once, one worker takes requests in order.
+        struct Request {
+            int user = -1;
+            int number = -1;
+        };
+        const int users = 30, perUser = 1000;
+        CircularQueue<Request> queue(64);
+        std::mutex lock;
+        DynamicArray<std::thread> senders;
+        for (int user = 0; user < users; ++user) {
+            senders.push(std::thread([&, user] {
+                for (int number = 0; number < perUser;) {
+                    bool added;
+                    {
+                        std::lock_guard<std::mutex> guard(lock);
+                        added = queue.enqueue(Request{user, number});
+                    }
+                    if (added) ++number;
+                    else std::this_thread::yield();  // full: try again
+                }
+            }));
+        }
+        DynamicArray<int> next(users, 0);
+        bool inOrder = true;
+        for (int handled = 0; handled < users * perUser;) {
+            Request request;
+            bool got;
+            {
+                std::lock_guard<std::mutex> guard(lock);
+                got = queue.dequeue(request);
+            }
+            if (!got) {
+                std::this_thread::yield();
+                continue;
+            }
+            inOrder = inOrder && request.number == next[request.user]++;
+            ++handled;
+        }
+        for (std::thread& sender : senders) sender.join();
+        check(inOrder && queue.empty(), "30 users, 30000 requests: none lost, each user's order kept");
+    }
+}
+
 int main() {
     testHashTable();
+    testCircularQueue();
     std::printf(failures == 0 ? "\nAll tests passed\n" : "\n%d checks FAILED\n", failures);
     return failures == 0 ? 0 : 1;
 }
