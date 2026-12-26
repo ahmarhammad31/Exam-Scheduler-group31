@@ -7,12 +7,14 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
 #include "../ds/CircularQueue.h"
 #include "../ds/DynamicArray.h"
 #include "../ds/HashTable.h"
+#include "../ds/MinHeap.h"
 
 static int failures = 0;
 
@@ -29,6 +31,7 @@ struct Tracked {
     Tracked(const Tracked& other) : value(other.value) { ++live; }
     Tracked& operator=(const Tracked&) = default;
     ~Tracked() { --live; }
+    bool operator<(const Tracked& other) const { return value < other.value; }
 };
 int Tracked::live = 0;
 
@@ -197,9 +200,74 @@ static void testCircularQueue() {
     }
 }
 
+// Fewest duties first. The id decides between equal ones, so the result is always the same.
+struct Duty {
+    int duties = 0;
+    int teacher = 0;
+    bool operator<(const Duty& other) const {
+        return duties != other.duties ? duties < other.duties : teacher < other.teacher;
+    }
+};
+
+static void testMinHeap() {
+    std::printf("MinHeap\n");
+    {
+        MinHeap<Tracked> heap;
+        bool threw = false;
+        try {
+            heap.pop();
+        } catch (const std::out_of_range&) {
+            threw = true;
+        }
+        check(threw, "pop on empty throws");
+        int values[] = {5, 3, 8, 1, 3};
+        for (int value : values) heap.push(value);
+        check(heap.top().value == 1 && heap.size() == 5, "the smallest item is on top");
+        int expected[] = {1, 3, 3, 5, 8};
+        bool right = true;
+        for (int value : expected) right = right && heap.pop().value == value;
+        check(right && heap.empty(), "items come out smallest first, repeats included");
+    }
+    {
+        // Random pushes and pops, compared with counting how often each value is inside.
+        MinHeap<Tracked> heap;
+        DynamicArray<int> inside(500, 0);
+        std::mt19937 random(5);
+        bool right = true;
+        for (int step = 0; step < 50000; ++step) {
+            if (heap.empty() || random() % 2 == 0) {
+                int value = static_cast<int>(random() % 500);
+                heap.push(value);
+                ++inside[value];
+            } else {
+                int smallest = 0;
+                while (inside[smallest] == 0) ++smallest;
+                right = right && heap.pop().value == smallest;
+                --inside[smallest];
+            }
+        }
+        check(right, "matches a simple model after 50000 random steps");
+    }
+    check(Tracked::live == 0, "no memory leak");
+    {
+        // 490 duties for 100 teachers: take the least busy teacher, add a duty, put them back.
+        MinHeap<Duty> heap;
+        for (int teacher = 0; teacher < 100; ++teacher) heap.push(Duty{0, teacher});
+        for (int duty = 0; duty < 490; ++duty) {
+            Duty next = heap.pop();
+            ++next.duties;
+            heap.push(next);
+        }
+        int fewest = heap.top().duties, most = 0;
+        while (!heap.empty()) most = heap.pop().duties;
+        check(fewest == 4 && most == 5, "490 duties are shared fairly: 4 or 5 each");
+    }
+}
+
 int main() {
     testHashTable();
     testCircularQueue();
+    testMinHeap();
     std::printf(failures == 0 ? "\nAll tests passed\n" : "\n%d checks FAILED\n", failures);
     return failures == 0 ? 0 : 1;
 }
