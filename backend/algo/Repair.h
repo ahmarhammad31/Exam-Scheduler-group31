@@ -4,6 +4,10 @@
 
 constexpr int UNPLACED = -1;
 
+// How many exams one repair may try to move before it gives up. Without this limit, an exam that
+// fits nowhere (for example because there are too few rooms) could keep the server busy for minutes.
+constexpr int MAX_REPAIR_TRIES = 100;
+
 // Rules other than clashes, such as the daily limit and free rooms.
 // The scheduler passes its own class with these three functions.
 struct NoExtraRules {
@@ -40,14 +44,27 @@ public:
     // Recursive depth-first search. If no slot fits, take a slot blocked by exactly one exam,
     // move that exam somewhere else, and go one level deeper if it does not fit directly either.
     // At most maxMoves other exams move. On failure everything is put back as it was.
-    // Worst case O(slots^maxMoves) attempts, which is why the depth limit is small.
+    // Worst case O(slots^maxMoves) attempts, but never more than MAX_REPAIR_TRIES.
     bool placeWithRepair(int course, int maxMoves) {
+        triesLeft_ = MAX_REPAIR_TRIES;
+        return repair(course, maxMoves);
+    }
+
+private:
+    struct Blockers {
+        int count = 0;
+        int course = -1;
+    };
+
+    bool repair(int course, int maxMoves) {
         if (placeDirectly(course)) return true;
         if (maxMoves <= 0) return false;
 
         for (int slot = 0; slot < slotCount_; ++slot) {
             Blockers found = blockersIn(course, slot);
             if (found.count != 1 || locked_[found.course]) continue;
+            if (triesLeft_ == 0) return false;
+            --triesLeft_;
             int blocker = found.course;
 
             take(blocker);
@@ -55,7 +72,7 @@ public:
                 put(course, slot);
                 bool wasLocked = locked_[course];
                 locked_[course] = true;  // deeper levels must not move it again
-                bool solved = placeWithRepair(blocker, maxMoves - 1);
+                bool solved = repair(blocker, maxMoves - 1);
                 locked_[course] = wasLocked;
                 if (solved) return true;
                 take(course);
@@ -64,12 +81,6 @@ public:
         }
         return false;
     }
-
-private:
-    struct Blockers {
-        int count = 0;
-        int course = -1;
-    };
 
     Blockers blockersIn(int course, int slot) const {
         Blockers found;
@@ -98,4 +109,5 @@ private:
     int slotCount_;
     Rules& rules_;
     DynamicArray<bool> locked_;
+    int triesLeft_ = 0;
 };

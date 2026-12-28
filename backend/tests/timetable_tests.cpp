@@ -226,6 +226,22 @@ static void testRepair() {
     SlotPlacer<NoExtraRules> stuck(triangle, full, 2, rules);
     check(!stuck.placeWithRepair(2, 2) && full[0] == 0 && full[1] == 1 && full[2] == UNPLACED,
           "an impossible repair restores everything");
+
+    // 41 courses that all clash with each other cannot fit into 40 slots.
+    // Trying every combination would take 40 * 40 * 40 moves.
+    struct CountMoves : NoExtraRules {
+        int moves = 0;
+        void removed(int, int) { ++moves; }
+    } counter;
+    Graph crowded(41);
+    for (int a = 0; a < 41; ++a)
+        for (int b = a + 1; b < 41; ++b) crowded.addEdge(a, b);
+    ColoringResult result = colorGraph(crowded, 40, 3, counter);
+    bool kept = result.unplaced.size() == 1;
+    for (int a = 0; a < 41; ++a)
+        for (int b = a + 1; b < 41; ++b)
+            if (result.slots[a] != UNPLACED && result.slots[a] == result.slots[b]) kept = false;
+    check(kept && counter.moves > 0 && counter.moves <= 2 * MAX_REPAIR_TRIES, "a hopeless repair gives up early");
 }
 
 // Daily limit, using one SinglyList of slots for each student.
