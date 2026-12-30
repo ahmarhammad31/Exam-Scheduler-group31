@@ -71,3 +71,4 @@ Testing/
 backend/data/
 sample_data/
 node_modules/
+frontend/dist/
