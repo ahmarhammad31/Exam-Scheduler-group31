@@ -35,6 +35,10 @@ void checkPasswordRules(const std::string& password) {
     if (!letter || !digit) throw RequestError(400, "The password needs at least one letter and one digit.");
 }
 
+Account toAccount(const UserRecord& user) {
+    return Account{user.id, user.role, user.personId, user.username, user.status};
+}
+
 void store(const PasswordHash& password, UserRecord& user) {
     std::memcpy(user.salt, password.salt, sizeof(user.salt));
     std::memcpy(user.passwordHash, password.hash, sizeof(user.passwordHash));
@@ -138,7 +142,7 @@ Account Auth::whoIs(const std::string& token) {
     if (userId != NO_ID) {
         auto lock = worker_.read();
         const UserRecord& user = users_[userId];
-        if (user.status == UserStatus::Active) return Account{user.id, user.role, user.personId, user.username};
+        if (user.status == UserStatus::Active) return toAccount(user);
     }
     throw RequestError(401, "Please log in.");
 }
@@ -182,6 +186,13 @@ void Auth::setStatus(std::uint32_t userId, UserStatus status) {
         users_[userId] = user;
         if (status == UserStatus::Disabled) endSessions(userId, "");
     });
+}
+
+DynamicArray<Account> Auth::accounts() {
+    auto lock = worker_.read();
+    DynamicArray<Account> all;
+    for (const UserRecord& user : users_) all.push(toAccount(user));
+    return all;
 }
 
 void Auth::linkPeople() {

@@ -20,6 +20,7 @@ struct Account {
     Role role = Role::Student;
     std::uint32_t personId = NO_ID;  // student or invigilator id, NO_ID if not in the imported data
     std::string username;
+    UserStatus status = UserStatus::Active;
 };
 
 // Accounts (users.bin) and login sessions.
@@ -51,6 +52,8 @@ public:
 
     // A disabled user is logged out at once. The last active admin cannot be disabled.
     void setStatus(std::uint32_t userId, UserStatus status);
+
+    DynamicArray<Account> accounts();  // everybody, for the admin
 
     // Finds the student or teacher of every account again. Call it inside the import job, after the
     // new data is in place, because an import can change the ids.
