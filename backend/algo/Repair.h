@@ -50,6 +50,21 @@ public:
         return repair(course, maxMoves);
     }
 
+    // Moves the course into this slot. If exactly one exam blocks it, that exam is moved away, together
+    // with at most maxMoves - 1 more. On failure everything is put back as it was.
+    bool moveTo(int course, int slot, int maxMoves) {
+        triesLeft_ = MAX_REPAIR_TRIES;
+        int oldSlot = slots_[course];
+        if (oldSlot != UNPLACED) take(course);
+        if (blockersIn(course, slot).count == 0 && rules_.allows(course, slot)) {
+            put(course, slot);
+            return true;
+        }
+        if (makeRoom(course, slot, maxMoves)) return true;
+        if (oldSlot != UNPLACED) put(course, oldSlot);
+        return false;
+    }
+
 private:
     struct Blockers {
         int count = 0;
@@ -60,25 +75,30 @@ private:
         if (placeDirectly(course)) return true;
         if (maxMoves <= 0) return false;
 
-        for (int slot = 0; slot < slotCount_; ++slot) {
-            Blockers found = blockersIn(course, slot);
-            if (found.count != 1 || locked_[found.course]) continue;
-            if (triesLeft_ == 0) return false;
-            --triesLeft_;
-            int blocker = found.course;
+        for (int slot = 0; slot < slotCount_ && triesLeft_ > 0; ++slot)
+            if (makeRoom(course, slot, maxMoves)) return true;
+        return false;
+    }
 
-            take(blocker);
-            if (rules_.allows(course, slot)) {
-                put(course, slot);
-                bool wasLocked = locked_[course];
-                locked_[course] = true;  // deeper levels must not move it again
-                bool solved = repair(blocker, maxMoves - 1);
-                locked_[course] = wasLocked;
-                if (solved) return true;
-                take(course);
-            }
-            put(blocker, slot);
+    // Puts the course into a slot that is blocked by exactly one other exam, and finds a new slot for
+    // that exam. Changes nothing if this is not possible.
+    bool makeRoom(int course, int slot, int maxMoves) {
+        Blockers found = blockersIn(course, slot);
+        if (found.count != 1 || locked_[found.course] || maxMoves <= 0 || triesLeft_ == 0) return false;
+        --triesLeft_;
+        int blocker = found.course;
+
+        take(blocker);
+        if (rules_.allows(course, slot)) {
+            put(course, slot);
+            bool wasLocked = locked_[course];
+            locked_[course] = true;  // deeper levels must not move it again
+            bool solved = repair(blocker, maxMoves - 1);
+            locked_[course] = wasLocked;
+            if (solved) return true;
+            take(course);
         }
+        put(blocker, slot);
         return false;
     }
 

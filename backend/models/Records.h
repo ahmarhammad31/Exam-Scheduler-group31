@@ -99,7 +99,41 @@ struct RequestRecord {
     std::uint8_t newDay = NOT_PLACED;
     std::uint8_t newSlot = NOT_PLACED;
     std::uint8_t reserved[7] = {};
-    char reason[64] = {};
+    char reason[64] = {};   // written by the teacher
+    char answer[128] = {};  // why it was approved or rejected
+};
+
+enum class ChangeKind : std::uint8_t { Import, Generate, Move, Undo, Publish, Restore, Settings, Archive };
+
+// One exam before and after a change. history.log is a list of these and is never rewritten.
+// An action that changes many exams writes one record for each: part 0, 1, 2 ... of `parts`.
+struct ChangeRecord {
+    std::int64_t when = 0;  // Unix time in seconds
+    std::uint32_t number = 0;  // the same for all parts of one action
+    std::uint32_t userId = NO_ID;
+    std::uint32_t requestId = NO_ID;  // the request that was approved, if there was one
+    std::uint16_t part = 0;
+    std::uint16_t parts = 1;
+    ChangeKind kind = ChangeKind::Import;
+    std::uint8_t reserved[3] = {};
+    std::uint32_t courseCount = 0;  // only for an Import: how many exams the new timetable has
+    ExamRecord before;  // courseId is NO_ID if the action changed no exam, for example a publish
+    ExamRecord after;
+};
+
+struct ArchiveRecord {  // where one semester is inside archive.huf
+    std::uint64_t offset = 0;
+    std::uint64_t checksum = 0;
+    std::int64_t createdAt = 0;
+    std::uint32_t compressedSize = 0;
+    std::uint32_t originalSize = 0;
+    char name[48] = {};
+};
+
+struct IndexRecord {  // where the enrolments of one student are inside enrolments.bin
+    std::uint64_t offset = 0;
+    std::uint32_t studentId = NO_ID;
+    std::uint32_t count = 0;
 };
 
 struct ConfigRecord {
@@ -144,5 +178,8 @@ static_assert(validRecord<EnrolmentRecord, 8>);
 static_assert(validRecord<RoomRecord, 48>);
 static_assert(validRecord<RoomAssignment, 32>);
 static_assert(validRecord<ExamRecord, 264>);
-static_assert(validRecord<RequestRecord, 96>);
+static_assert(validRecord<RequestRecord, 224>);
+static_assert(validRecord<ChangeRecord, 560>);
+static_assert(validRecord<ArchiveRecord, 80>);
+static_assert(validRecord<IndexRecord, 16>);
 static_assert(validRecord<ConfigRecord, 40>);

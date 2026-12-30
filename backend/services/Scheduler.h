@@ -24,6 +24,15 @@ struct TimetableReport {
     DynamicArray<UnplacedExam> unplaced;
 };
 
+// What would happen if one exam moved to another slot.
+struct MovePlan {
+    std::string problem;              // why it is not possible, empty if it is
+    int connected = 0;                // exams that share students with this one, only these can clash
+    DynamicArray<ExamRecord> changes;  // the new record of every exam that has to change
+
+    bool ok() const { return problem.empty(); }
+};
+
 // Builds the exam timetable: a slot, rooms and invigilators for every course.
 // The data and the settings must stay in memory as long as the scheduler is used. After a new import,
 // make a new scheduler, because the ids and the conflict graph have changed.
@@ -33,9 +42,26 @@ public:
     Scheduler(Dataset& data, const ConfigRecord& config);
 
     // Replaces the whole timetable and all duty counts. An exam that fits nowhere stays unplaced.
-    void generate();
+    // Slots that start inside the freeze window are not used. `now` is Unix time, 0 ignores the window.
+    void generate(std::int64_t now = 0);
 
-    TimetableReport report() const;
+    TimetableReport report(std::int64_t now = 0) const;
+
+    // Checks a move without changing anything. If exactly one exam is in the way, the repair may move it.
+    // The rules are checked again only for the exams that move and the slots they enter.
+    MovePlan planMove(std::uint32_t courseId, int day, int slot, std::int64_t now) const;
+
+    // Replaces the records of these exams, for example with the changes of a plan, or to undo them.
+    void apply(const DynamicArray<ExamRecord>& changes);
+
+    // Replaces the whole timetable. Returns false and changes nothing if it belongs to other data.
+    bool replaceAll(const DynamicArray<ExamRecord>& exams);
+
+    // Unix time when this slot starts, or 0 if the admin has not set the first exam date.
+    std::int64_t startOf(int day, int slot) const;
+
+    // True if the exam starts within the freeze window or has already started. It cannot change then.
+    bool isFrozen(const ExamRecord& exam, std::int64_t now) const;
 
     // Writes schedule.bin, and invigilators.bin because of the duty counts.
     void save(const std::filesystem::path& folder) const;
@@ -50,6 +76,7 @@ private:
     void clear();
     bool fitsData(const DynamicArray<ExamRecord>& exams) const;
     void countDuties();
+    int firstOpenSlot(std::int64_t now) const;
 
     Dataset& data_;
     const ConfigRecord& config_;
